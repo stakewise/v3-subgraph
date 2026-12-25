@@ -18,7 +18,7 @@ import {
   loadSimulatedSubVaults,
   simulateMetaVaultUpdateState,
 } from '../src/entities/metaVault'
-import { createOrLoadAllocator, getAllocatorId } from '../src/entities/allocator'
+import { createOrLoadAllocator, getAllocatorId, loadAllocator } from '../src/entities/allocator'
 import {
   encodeUpdateStateCall,
   exitQueueDataSelector,
@@ -30,7 +30,9 @@ import {
 } from '../src/entities/vault'
 import { getCalculateExitedAssetsCall, getExitQueueIndexCall } from '../src/entities/exitRequest'
 import { CheckpointType, createOrLoadCheckpoint } from '../src/entities/checkpoint'
-import { syncVaults } from '../src/mappings/vault'
+import { handleFeeSharesMinted, handleV1ExitQueueEntered, syncVaults } from '../src/mappings/vault'
+import { createOrLoadAave } from '../src/entities/aave'
+import { createExitQueueEnteredEvent, createFeeSharesMintedEvent } from './util/events'
 import { encodeContractCall } from '../src/helpers/utils'
 import { MULTICALL, WAD } from '../src/helpers/constants'
 
@@ -560,6 +562,26 @@ describe('meta vault update state simulation', () => {
 
     assert.bigIntEquals(Vault.load(META_VAULT.toHex())!.rate, NEW_RATE)
     assert.bigIntEquals(RewardSplitterShareHolder.load(shareHolderId)!.earnedVaultShares, BigInt.zero())
+  })
+
+  test('processes the exit of all the first fee shares in the harvest block', () => {
+    createNetwork()
+    createOsToken()
+    createOrLoadAave().save()
+    createMetaVault()
+
+    // the fee recipient has no shares left at the end of the block
+    mockHarvest()
+    harvestSubVaults(META_VAULT, wad, TIMESTAMP)
+    assert.assertTrue(loadAllocator(FEE_RECIPIENT, META_VAULT) === null)
+
+    const positionTicket = BigInt.fromI32(7)
+    handleFeeSharesMinted(createFeeSharesMintedEvent(META_VAULT, FEE_RECIPIENT, wad, wad))
+    handleV1ExitQueueEntered(createExitQueueEnteredEvent(META_VAULT, FEE_RECIPIENT, FEE_RECIPIENT, positionTicket, wad))
+
+    const exitRequest = ExitRequest.load(`${META_VAULT.toHex()}-7`)!
+    assert.bigIntEquals(exitRequest.totalTickets, wad)
+    assert.bigIntEquals(loadAllocator(FEE_RECIPIENT, META_VAULT)!.exitingAssets, exitRequest.totalAssets)
   })
 
   test('claims the exit requests of all the sub vaults in the exit queue order', () => {

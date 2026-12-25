@@ -18,6 +18,7 @@ import {
   ExitQueueEntered as V1ExitQueueEntered,
   FeePercentUpdated,
   FeeRecipientUpdated,
+  FeeSharesMinted,
   Initialized,
   KeysManagerUpdated,
   MetadataUpdated,
@@ -297,6 +298,27 @@ export function handleCheckpointCreated(event: CheckpointCreated): void {
   vault.save()
 
   log.info('[Vault] CheckpointCreated vault={}', [vaultAddress.toHex()])
+}
+
+// Event emitted when the vault state update mints shares to the fee recipient
+export function handleFeeSharesMinted(event: FeeSharesMinted): void {
+  const receiver = event.params.receiver
+  const shares = event.params.shares
+  const vaultAddress = event.address
+
+  if (shares.isZero()) {
+    return
+  }
+
+  // Only make sure that the allocator exists, as the fee recipient receives the shares without the Deposited event.
+  // The shares are synced with the chain state in syncFeeRecipientShares, adding them here would count them twice.
+  createOrLoadAllocator(receiver, vaultAddress)
+
+  log.info('[Vault] FeeSharesMinted vault={} receiver={} shares={}', [
+    vaultAddress.toHex(),
+    receiver.toHex(),
+    shares.toString(),
+  ])
 }
 
 // Event emitted on validator root and IPFS hash update (deprecated)
