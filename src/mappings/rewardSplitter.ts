@@ -128,7 +128,15 @@ export function handleRewardsWithdrawn(event: RewardsWithdrawn): void {
     return
   }
 
-  const shareHolder = loadRewardSplitterShareHolder(account, rewardSplitterAddress)!
+  const shareHolder = loadRewardSplitterShareHolder(account, rewardSplitterAddress)
+  if (!shareHolder) {
+    // there are no rewards to update
+    log.warning(
+      '[RewardSplitter] RewardsWithdrawn skipped, no shareholder rewardSplitter={} account={} withdrawnVaultShares={}',
+      [rewardSplitterAddressHex, account.toHex(), withdrawnVaultShares.toString()],
+    )
+    return
+  }
   syncEarnedVaultAssets(vault, shareHolder)
 
   shareHolder.earnedVaultShares = shareHolder.earnedVaultShares.minus(withdrawnVaultShares)

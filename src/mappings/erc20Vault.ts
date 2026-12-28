@@ -35,6 +35,11 @@ export function handleTransfer(event: Transfer): void {
     return
   }
 
+  if (shares.isZero()) {
+    // zero transfers change no balances
+    return
+  }
+
   const aave = loadAave()!
   const allocatorFrom = loadAllocator(from, vaultAddress)!
   decreaseAllocatorShares(osToken, osTokenConfig, vault, allocatorFrom, shares)
