@@ -16,6 +16,7 @@ import {
   createOrLoadAllocator,
   getAllocatorApy,
   getBoostedOsTokenShares,
+  isLeverageStrategyPositionEmpty,
   loadAllocator,
   syncAllocatorExtraBoostEarnedAssets,
   syncAllocatorUserCount,
@@ -311,12 +312,11 @@ export function syncLeverageStrategyPositions(block: ethereum.Block): void {
     for (let j = 0; j < leveragePositions.length; j++) {
       const position = leveragePositions[j]
       if (
-        position.osTokenShares.isZero() &&
-        position.assets.isZero() &&
-        position.exitingOsTokenShares.isZero() &&
-        position.exitingAssets.isZero()
+        isLeverageStrategyPositionEmpty(position) &&
+        position.exitRequest === null &&
+        loadAavePosition(Address.fromBytes(position.proxy))!.suppliedOsTokenShares.isZero()
       ) {
-        // skip empty positions
+        // skip empty positions, except the ones calculated before the events of the vault created in the same block
         continue
       }
 

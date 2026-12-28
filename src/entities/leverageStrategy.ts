@@ -77,10 +77,14 @@ export function updateLeveragePosition(aave: Aave, osToken: OsToken, position: L
   if (position.exitRequest) {
     const osTokenExitRequest = OsTokenExitRequest.load(position.exitRequest!)!
     escrowedOsTokenShares = osTokenExitRequest.osTokenShares
-    exitQueueAssets =
-      osTokenExitRequest.exitedAssets !== null
-        ? osTokenExitRequest.exitedAssets!
-        : ExitRequest.load(position.exitRequest!)!.totalAssets
+    if (osTokenExitRequest.exitedAssets !== null) {
+      exitQueueAssets = osTokenExitRequest.exitedAssets!
+    } else {
+      // the exit request is missing when the vault was created in the current block,
+      // as its events are handled after the leverage strategy events
+      const exitRequest = ExitRequest.load(position.exitRequest!)
+      exitQueueAssets = exitRequest !== null ? exitRequest.totalAssets : BigInt.zero()
+    }
     stakedAssets = stakedAssets.plus(exitQueueAssets)
     mintedOsTokenShares = mintedOsTokenShares.plus(escrowedOsTokenShares)
   }
@@ -159,9 +163,11 @@ export function getBoostPositionAnnualReward(
   if (strategyPosition.exitRequest !== null) {
     const osTokenExitRequest = OsTokenExitRequest.load(strategyPosition.exitRequest!)!
     if (osTokenExitRequest.exitedAssets === null) {
-      const exitRequest = ExitRequest.load(strategyPosition.exitRequest!)!
-      const notExitedAssets = exitRequest.totalAssets.minus(exitRequest.exitedAssets)
-      totalEffectiveAssets = totalEffectiveAssets.plus(notExitedAssets)
+      const exitRequest = ExitRequest.load(strategyPosition.exitRequest!)
+      if (exitRequest !== null) {
+        const notExitedAssets = exitRequest.totalAssets.minus(exitRequest.exitedAssets)
+        totalEffectiveAssets = totalEffectiveAssets.plus(notExitedAssets)
+      }
     }
     totalMintedOsTokenShares = totalMintedOsTokenShares.plus(osTokenExitRequest.osTokenShares)
   }

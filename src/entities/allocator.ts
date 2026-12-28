@@ -208,7 +208,9 @@ export function updateAllocatorMintedOsTokenShares(osToken: OsToken, osTokenConf
   const vaultAddress = Address.fromString(vault.id)
   for (let i = 0; i < allocators.length; i++) {
     allocator = allocators[i]
-    if (allocator.shares.le(BigInt.zero())) {
+    // the minted shares left after the full exit are wrong when the burn was handled before the mint
+    const isStaleMint = allocator._isOsTokenPositionSyncRequired && allocator.mintedOsTokenShares.gt(BigInt.zero())
+    if (allocator.shares.le(BigInt.zero()) && !isStaleMint) {
       continue
     }
     // the vault accrues the OsToken fee only to the positions with shares, and all the position
@@ -230,11 +232,15 @@ export function updateAllocatorMintedOsTokenShares(osToken: OsToken, osTokenConf
 
     mintedOsTokenSharesDiff = allocatorNewMintedOsTokenShares.minus(allocator.mintedOsTokenShares)
     if (mintedOsTokenSharesDiff.lt(BigInt.zero())) {
-      log.error(
-        '[Allocator] minted OsToken shares update failed for allocator={} osTokenConfig={} mintedOsTokenSharesDiff={}',
-        [allocator.id, osTokenConfig.id, mintedOsTokenSharesDiff.toString()],
-      )
-      continue
+      if (!allocator._isOsTokenPositionSyncRequired) {
+        log.error(
+          '[Allocator] minted OsToken shares update failed for allocator={} osTokenConfig={} mintedOsTokenSharesDiff={}',
+          [allocator.id, osTokenConfig.id, mintedOsTokenSharesDiff.toString()],
+        )
+        continue
+      }
+      // the burn was handled before the mint, there is no fee accrued
+      mintedOsTokenSharesDiff = BigInt.zero()
     }
 
     allocator.mintedOsTokenShares = allocatorNewMintedOsTokenShares

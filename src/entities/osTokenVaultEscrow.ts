@@ -33,10 +33,12 @@ export function getExitRequestLtv(osTokenExitRequest: OsTokenExitRequest, osToke
   if (osTokenExitRequest.exitedAssets !== null) {
     depositedAssets = osTokenExitRequest.exitedAssets!
   } else {
-    const exitRequest = loadExitRequest(
-      Address.fromString(osTokenExitRequest.vault),
-      osTokenExitRequest.positionTicket,
-    )!
+    const exitRequest = loadExitRequest(Address.fromString(osTokenExitRequest.vault), osTokenExitRequest.positionTicket)
+    if (exitRequest === null) {
+      // the vault created in the current block has its events handled after the escrow events,
+      // the LTV is updated in updateOsTokenExitRequests
+      return BigDecimal.zero()
+    }
     depositedAssets = exitRequest.totalAssets
   }
   if (depositedAssets.isZero() || mintedOsTokenAssets.isZero()) {
