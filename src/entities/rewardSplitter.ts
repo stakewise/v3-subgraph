@@ -82,20 +82,23 @@ export function updateRewardSplitters(vault: Vault, updateStateCall: ethereum.Va
       )
     }
 
-    // without the state update call, syncRewards reverts while the vault state update is required.
-    // The reward splitter is skipped and catches up on the next vault harvest
-    let result = chunkedMulticall(updateStateCall, calls, updateStateCall !== null)
-    if (result[0] === null) {
-      log.warning('[RewardSplitter] syncRewards reverted, skipping rewardSplitter={}', [rewardSplitter.id])
-      continue
+    // syncRewards can revert, e.g. while the vault state update is required, the rewards are then updated
+    // on the next sync. The failed calls must not abort the sync of the other reward splitters and vaults
+    const result = chunkedMulticall(updateStateCall, calls, false)
+    const isSynced = result[0] !== null
+    if (!isSynced) {
+      log.warning('[RewardSplitter] syncRewards reverted, keeping earned shares rewardSplitter={}', [rewardSplitter.id])
     }
-    // remove the first element (syncRewardsCall result)
-    result = result.slice(1)
 
     let shareHolder: RewardSplitterShareHolder
     for (let j = 0; j < shareHolders.length; j++) {
       shareHolder = shareHolders[j]
-      shareHolder.earnedVaultShares = ethereum.decode('uint256', result[j]!)!.toBigInt()
+      // the first result is of syncRewards
+      const rewards = result[j + 1]
+      if (isSynced && rewards !== null) {
+        shareHolder.earnedVaultShares = ethereum.decode('uint256', rewards)!.toBigInt()
+      }
+      // the shares earned before can still be withdrawn, so their assets must follow the vault rate
       syncEarnedVaultAssets(vault, shareHolder)
       shareHolder.save()
     }
