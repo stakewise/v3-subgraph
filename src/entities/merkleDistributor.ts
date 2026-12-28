@@ -35,6 +35,9 @@ import { JSONValue } from '@graphprotocol/graph-ts/common/value'
 const distributorId = '1'
 const secondsInYear = '31536000'
 const maxPercent = '100'
+// every pass moves the rewards at least one level down the nested meta vaults. The number of passes
+// is limited, as the meta vaults can hold the shares of each other and the rewards would circulate forever
+const maxMetaVaultsPasses = 10
 
 export enum DistributionType {
   VAULT,
@@ -241,6 +244,20 @@ export function updatePeriodicDistributionApy(
 }
 
 export function distributeToVaultUsers(network: Network, vault: Vault, token: Address, totalReward: BigInt): BigInt {
+  const totalAssets = _distributeToVaultAllocators(vault, token, totalReward, false)
+  if (!totalAssets.isZero()) {
+    // MetaVaults also redistribute rewards to their users
+    _redistributeMetaVaultsRewards(network)
+  }
+  return totalAssets
+}
+
+function _distributeToVaultAllocators(
+  vault: Vault,
+  token: Address,
+  totalReward: BigInt,
+  isMetaVaultsExcluded: boolean,
+): BigInt {
   let allocator: Allocator
   let totalAssets: BigInt = BigInt.zero()
   const allocators: Array<Allocator> = vault.allocators.load()
@@ -253,8 +270,12 @@ export function distributeToVaultUsers(network: Network, vault: Vault, token: Ad
 
   for (let i = 0; i < allocators.length; i++) {
     allocator = allocators[i]
+    if (allocator.address.equals(vaultAddress)) {
+      // the meta vault holds its own security deposit, the reward would return to it
+      continue
+    }
     // distribute to EOA users and to MetaVaults only
-    if (_userIsContract(allocator.address) && !_isMetaVault(allocator.address)) {
+    if (_userIsContract(allocator.address) && (isMetaVaultsExcluded || !_isMetaVault(allocator.address))) {
       continue
     }
     const userAddress = Address.fromBytes(allocator.address)
@@ -281,9 +302,6 @@ export function distributeToVaultUsers(network: Network, vault: Vault, token: Ad
 
   // distribute reward to the users
   _distributeReward(users, usersAssets, totalAssets, token, totalReward)
-
-  // MetaVaults also redistribute rewards to their users
-  _redistributeMetaVaultsRewards(network)
 
   return totalAssets
 }
@@ -428,16 +446,21 @@ function _redistributeMetaVaultsRewards(network: Network): void {
   const vaultIds = network.vaultIds
   const supportedTokens = getSupportedTokens()
 
-  let hasDistributedToMetaVault = true
-  while (hasDistributedToMetaVault) {
-    hasDistributedToMetaVault = false
+  const metaVaults: Array<Vault> = []
+  for (let i = 0; i < vaultIds.length; i++) {
+    const vault = loadVault(Address.fromString(vaultIds[i]))!
+    if (vault.isMetaVault) {
+      metaVaults.push(vault)
+    }
+  }
 
-    for (let i = 0; i < vaultIds.length; i++) {
-      const vault = loadVault(Address.fromString(vaultIds[i]))!
-      if (!vault.isMetaVault) {
-        continue
-      }
+  for (let pass = 1; pass <= maxMetaVaultsPasses; pass++) {
+    // the last pass distributes everything that is left to the users only
+    const isLastPass = pass == maxMetaVaultsPasses
+    let hasDistributedToMetaVault = false
 
+    for (let i = 0; i < metaVaults.length; i++) {
+      const vault = metaVaults[i]
       const vaultAddress = Address.fromString(vault.id)
       for (let j = 0; j < supportedTokens.length; j++) {
         const token = supportedTokens[j]
@@ -453,8 +476,18 @@ function _redistributeMetaVaultsRewards(network: Network): void {
           continue
         }
         hasDistributedToMetaVault = true
-        distributeToVaultUsers(network, vault, token, totalReward)
+        const totalAssets = _distributeToVaultAllocators(vault, token, totalReward, isLastPass)
+        if (totalAssets.isZero()) {
+          log.warning(
+            '[MerkleDistributor] Dropped reward of the meta vault without users vault={} token={} amount={}',
+            [vault.id, token.toHex(), totalReward.toString()],
+          )
+        }
       }
+    }
+
+    if (!hasDistributedToMetaVault) {
+      return
     }
   }
 }
