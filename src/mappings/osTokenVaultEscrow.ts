@@ -6,7 +6,7 @@ import {
   OsTokenRedeemed,
   PositionCreated,
 } from '../../generated/OsTokenVaultEscrow/OsTokenVaultEscrow'
-import { decreaseAllocatorMintedOsTokenShares, getAllocatorApy, loadAllocator } from '../entities/allocator'
+import { createOrLoadAllocator, decreaseAllocatorMintedOsTokenShares, getAllocatorApy } from '../entities/allocator'
 import { convertOsTokenSharesToAssets, loadOsToken } from '../entities/osToken'
 import { loadOsTokenConfig } from '../entities/osTokenConfig'
 import { createOrLoadOsTokenExitRequest, getExitRequestLtv } from '../entities/osTokenVaultEscrow'
@@ -27,7 +27,8 @@ export function handlePositionCreated(event: PositionCreated): void {
   }
   const osToken = loadOsToken()!
   const osTokenConfig = loadOsTokenConfig(vault.osTokenConfig)!
-  const allocator = loadAllocator(owner, vaultAddress)!
+  // the allocator is missing when the vault was created in the current block, as its events are handled later
+  const allocator = createOrLoadAllocator(owner, vaultAddress)
 
   decreaseAllocatorMintedOsTokenShares(osToken, osTokenConfig, allocator, osTokenShares)
   allocator.apy = getAllocatorApy(aave, osToken, osTokenConfig, vault, allocator)
